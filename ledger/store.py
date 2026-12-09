@@ -55,13 +55,18 @@ class Store:
             conn.commit()
             return cur.lastrowid
 
-    def list_all(self):
-        """返回全部记录，按日期从新到旧、同一天按插入先后倒序。"""
+    def _list(self, limit=None):
+        """按日期从新到旧、同一天按插入先后倒序返回记录；limit 为 None 表示全部。"""
+        sql = (
+            "SELECT id, date, category, amount_cents, description"
+            " FROM records ORDER BY date DESC, id DESC"
+        )
+        params = ()
+        if limit is not None:
+            sql += " LIMIT ?"
+            params = (limit,)
         with closing(self._connect()) as conn:
-            rows = conn.execute(
-                "SELECT id, date, category, amount_cents, description"
-                " FROM records ORDER BY date DESC, id DESC"
-            ).fetchall()
+            rows = conn.execute(sql, params).fetchall()
         return [
             Record(
                 id=row["id"],
@@ -72,3 +77,11 @@ class Store:
             )
             for row in rows
         ]
+
+    def list_all(self):
+        """返回全部记录，按日期从新到旧、同一天按插入先后倒序。"""
+        return self._list()
+
+    def list(self, limit):
+        """返回最近的 limit 条记录，排序同 list_all。"""
+        return self._list(limit)
