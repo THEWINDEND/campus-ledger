@@ -7,6 +7,7 @@ from datetime import date, datetime
 
 from ledger.errors import LedgerError
 from ledger.money import format_amount, parse_amount
+from ledger.stats import sum_by_category
 from ledger.store import Store
 
 
@@ -19,6 +20,18 @@ def _parse_date(text):
     # 格式化回去必须和原文完全一致，拒绝 2026-1-5 这类写法
     if parsed.strftime("%Y-%m-%d") != text:
         raise LedgerError(f"日期格式不对：{text}")
+    return text
+
+
+def _parse_month(text):
+    """校验月份是合法的 YYYY-MM，返回原文；不合法则抛 LedgerError。"""
+    try:
+        parsed = datetime.strptime(text, "%Y-%m")
+    except (ValueError, TypeError):
+        raise LedgerError(f"月份格式不对：{text}")
+    # 格式化回去必须和原文完全一致，拒绝 2026-1 这类写法
+    if parsed.strftime("%Y-%m") != text:
+        raise LedgerError(f"月份格式不对：{text}")
     return text
 
 
@@ -54,6 +67,9 @@ def build_parser():
 
     p_list = sub.add_parser("list", help="看列表")
     p_list.add_argument("-n", "--limit", default="10", help="显示条数（默认 10）")
+
+    p_stats = sub.add_parser("stats", help="按月统计")
+    p_stats.add_argument("-m", "--month", help="月份 YYYY-MM（默认本月）")
     return parser
 
 
@@ -90,6 +106,23 @@ def cmd_list(args):
     return "\n".join(lines)
 
 
+def cmd_stats(args):
+    """执行 stats：按月份汇总笔数、总额和各分类金额，返回要打印的文本。"""
+    if args.month is not None:
+        month = _parse_month(args.month)
+    else:
+        month = date.today().strftime("%Y-%m")
+    store = Store(args.db)
+    records = [r for r in store.list_all() if r.date[:7] == month]
+    if not records:
+        return f"{month} 没有记录。"
+    total_cents = sum(r.amount_cents for r in records)
+    lines = [f"{month} 共 {len(records)} 笔，合计 {format_amount(total_cents)} 元"]
+    for category, cents in sum_by_category(records).items():
+        lines.append(f"{category} {format_amount(cents)} 元")
+    return "\n".join(lines)
+
+
 def main(argv=None):
     """入口：解析参数、分发到子命令，统一处理错误并返回退出码。"""
     parser = build_parser()
@@ -100,6 +133,8 @@ def main(argv=None):
             message = cmd_add(args)
         elif args.command == "list":
             message = cmd_list(args)
+        elif args.command == "stats":
+            message = cmd_stats(args)
         else:
             raise LedgerError(f"未知命令：{args.command}")
         print(message)
