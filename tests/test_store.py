@@ -38,3 +38,19 @@ def test_records_persist_after_reopen(tmp_path):
     reopened = Store(db)
     assert len(reopened.list_all()) == 1
     assert reopened.list_all()[0].description == "测试"
+
+
+def test_list_limits_count_and_orders_newest_first(tmp_path):
+    store = Store(tmp_path / "test.db")
+    store.add("2026-12-01", "餐饮", 800, "奶茶")
+    store.add("2026-12-02", "学习", 4500, "教材")
+    store.add("2026-12-03", "交通", 300, "地铁")
+
+    records = store.list(2)
+
+    assert [r.id for r in records] == [3, 2]
+
+
+def test_list_returns_empty(tmp_path):
+    store = Store(tmp_path / "test.db")
+    assert store.list(10) == []

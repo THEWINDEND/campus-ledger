@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from ledger.cli import cmd_add, main
+from ledger.cli import cmd_add, cmd_list, main
 from ledger.errors import LedgerError
 from ledger.store import Store
 
@@ -98,3 +98,81 @@ def test_db_flag_overrides_env(monkeypatch, tmp_path):
     assert code == 0
     assert len(Store(flag_db).list_all()) == 1
     assert Store(env_db).list_all() == []
+
+
+def make_list_args(**overrides):
+    """构造 list 命令的模拟 argparse 解析结果。"""
+    defaults = dict(limit="10", db=None)
+    defaults.update(overrides)
+    return Namespace(**defaults)
+
+
+def test_cmd_list_empty_returns_notice(tmp_path):
+    db = str(tmp_path / "test.db")
+    assert cmd_list(make_list_args(db=db)) == "还没有记录。"
+
+
+def test_cmd_list_returns_rows_newest_first(tmp_path):
+    db = str(tmp_path / "test.db")
+    store = Store(db)
+    store.add("2026-12-01", "餐饮", 1250, "午饭")
+    store.add("2026-12-02", "学习", 4500, "教材")
+    store.add("2026-12-01", "餐饮", 800, "奶茶")
+
+    output = cmd_list(make_list_args(db=db))
+
+    lines = output.split("\n")
+    assert lines[0] == "编号\t日期\t分类\t金额(元)\t说明"
+    # 日期新的在前，同一天后记的（id 大）在前
+    assert lines[1] == "2\t2026-12-02\t学习\t45.00\t教材"
+    assert lines[2] == "3\t2026-12-01\t餐饮\t8.00\t奶茶"
+    assert lines[3] == "1\t2026-12-01\t餐饮\t12.50\t午饭"
+
+
+def test_cmd_list_respects_limit(tmp_path):
+    db = str(tmp_path / "test.db")
+    store = Store(db)
+    for i in range(1, 4):
+        store.add(f"2026-12-0{i}", "其他", 100 * i, f"记录{i}")
+
+    output = cmd_list(make_list_args(db=db, limit="2"))
+
+    lines = output.split("\n")
+    assert len(lines) == 3  # 表头 + 2 行
+    assert lines[1].startswith("3\t")
+
+
+def test_cmd_list_rejects_bad_limit(tmp_path):
+    db = str(tmp_path / "test.db")
+    for bad in ["abc", "0", "-5", "1.5", "²"]:
+        with pytest.raises(LedgerError, match="条数"):
+            cmd_list(make_list_args(db=db, limit=bad))
+
+
+def test_main_list_success(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    assert main(["--db", db, "add", "12.5", "午饭", "-c", "餐饮", "-d", "2026-12-01"]) == 0
+    capsys.readouterr()  # 清掉 add 的输出
+
+    code = main(["--db", db, "list"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out.strip().split("\n")[0] == "编号\t日期\t分类\t金额(元)\t说明"
+    assert "午饭" in captured.out
+
+
+def test_main_list_empty_prints_notice(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    code = main(["--db", db, "list"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out.strip() == "还没有记录。"
+
+
+def test_main_list_bad_limit_returns_2(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    code = main(["--db", db, "list", "-n", "abc"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.err.startswith("错误：")
