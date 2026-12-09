@@ -90,3 +90,13 @@ def test_sum_by_category_sorted_by_amount_desc_then_name():
         ("餐饮", 2000),
         ("学习", 1000),
     ]
+
+
+def test_sum_by_category_ties_sorted_by_pinyin():
+    # “阿”(a) 的 Unicode 码位比“波”(bo) 大，但拼音序里“阿”在前，
+    # 用这个例子确认排序不是按码位。
+    records = [
+        make_record("2026-12-01", 1000, category="波"),
+        make_record("2026-12-02", 1000, category="阿"),
+    ]
+    assert list(sum_by_category(records).items()) == [("阿", 1000), ("波", 1000)]

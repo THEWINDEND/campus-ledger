@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from ledger.cli import cmd_add, cmd_list, main
+from ledger.cli import cmd_add, cmd_list, cmd_stats, main
 from ledger.errors import LedgerError
 from ledger.store import Store
 
@@ -175,4 +175,77 @@ def test_main_list_bad_limit_returns_2(tmp_path, capsys):
     code = main(["--db", db, "list", "-n", "abc"])
     captured = capsys.readouterr()
     assert code == 2
+    assert captured.err.startswith("错误：")
+
+
+def make_stats_args(**overrides):
+    """构造 stats 命令的模拟 argparse 解析结果。"""
+    defaults = dict(month=None, db=None)
+    defaults.update(overrides)
+    return Namespace(**defaults)
+
+
+def test_cmd_stats_empty_month_returns_notice(tmp_path):
+    db = str(tmp_path / "test.db")
+    assert cmd_stats(make_stats_args(db=db, month="2026-12")) == "2026-12 没有记录。"
+
+
+def test_cmd_stats_filters_month_and_sorts_categories(tmp_path):
+    db = str(tmp_path / "test.db")
+    store = Store(db)
+    store.add("2026-12-01", "餐饮", 1250, "午饭")
+    store.add("2026-12-02", "餐饮", 800, "奶茶")
+    store.add("2026-12-03", "交通", 3000, "公交")
+    store.add("2026-12-04", "学习", 1000, "教材")
+    store.add("2026-12-05", "娱乐", 1000, "电影")
+    store.add("2026-11-30", "餐饮", 9999, "上个月")  # 不应计入
+
+    output = cmd_stats(make_stats_args(db=db, month="2026-12"))
+
+    # 金额相同时“学习”(xué) 应排在“娱乐”(yú) 前，这是拼音序而非码位序。
+    assert output.split("\n") == [
+        "2026-12 共 5 笔，合计 70.50 元",
+        "交通 30.00 元",
+        "餐饮 20.50 元",
+        "学习 10.00 元",
+        "娱乐 10.00 元",
+    ]
+
+
+def test_cmd_stats_defaults_to_current_month(tmp_path):
+    db = str(tmp_path / "test.db")
+    today = date.today()
+    Store(db).add(today.isoformat(), "餐饮", 1250, "午饭")
+
+    output = cmd_stats(make_stats_args(db=db))
+
+    month = today.strftime("%Y-%m")
+    assert output == f"{month} 共 1 笔，合计 12.50 元\n餐饮 12.50 元"
+
+
+def test_cmd_stats_rejects_bad_month(tmp_path):
+    db = str(tmp_path / "test.db")
+    for bad in ["2026-1", "2026-13", "2026-01-02", "abc", ""]:
+        with pytest.raises(LedgerError, match="月份"):
+            cmd_stats(make_stats_args(db=db, month=bad))
+
+
+def test_main_stats_success(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    assert main(["--db", db, "add", "12.5", "午饭", "-c", "餐饮", "-d", "2026-12-01"]) == 0
+    capsys.readouterr()  # 清掉 add 的输出
+
+    code = main(["--db", db, "stats", "-m", "2026-12"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out.strip().split("\n")[0] == "2026-12 共 1 笔，合计 12.50 元"
+
+
+def test_main_stats_bad_month_returns_2(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    code = main(["--db", db, "stats", "-m", "2026-13"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
     assert captured.err.startswith("错误：")
