@@ -6,6 +6,7 @@ import sys
 from datetime import date, datetime
 
 from ledger.errors import LedgerError
+from ledger.exporter import write_csv
 from ledger.money import format_amount, parse_amount
 from ledger.stats import sum_by_category
 from ledger.store import Store
@@ -70,6 +71,10 @@ def build_parser():
 
     p_stats = sub.add_parser("stats", help="按月统计")
     p_stats.add_argument("-m", "--month", help="月份 YYYY-MM（默认本月）")
+
+    p_export = sub.add_parser("export", help="导出 CSV，可以用 Excel 打开")
+    p_export.add_argument("path", help="CSV 文件路径")
+    p_export.add_argument("-m", "--month", help="月份 YYYY-MM（不填则导出全部）")
     return parser
 
 
@@ -123,6 +128,20 @@ def cmd_stats(args):
     return "\n".join(lines)
 
 
+def cmd_export(args):
+    """执行 export：按月份筛选记录，按日期从旧到新写入 CSV，返回要打印的文本。"""
+    store = Store(args.db)
+    records = sorted(store.list_all(), key=lambda r: (r.date, r.id))
+    if args.month is not None:
+        month = _parse_month(args.month)
+        records = [r for r in records if r.date[:7] == month]
+    try:
+        count = write_csv(records, args.path)
+    except OSError as error:
+        raise LedgerError(f"无法写入文件 {args.path}：{error.strerror}") from None
+    return f"已导出 {count} 条记录到 {args.path}"
+
+
 def main(argv=None):
     """入口：解析参数、分发到子命令，统一处理错误并返回退出码。"""
     parser = build_parser()
@@ -135,6 +154,8 @@ def main(argv=None):
             message = cmd_list(args)
         elif args.command == "stats":
             message = cmd_stats(args)
+        elif args.command == "export":
+            message = cmd_export(args)
         else:
             raise LedgerError(f"未知命令：{args.command}")
         print(message)

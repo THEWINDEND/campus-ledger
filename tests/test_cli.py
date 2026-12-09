@@ -1,11 +1,12 @@
 """cli.py 的测试：add 命令的参数解析、校验和输出。"""
 
+import csv
 from argparse import Namespace
 from datetime import date
 
 import pytest
 
-from ledger.cli import cmd_add, cmd_list, cmd_stats, main
+from ledger.cli import cmd_add, cmd_export, cmd_list, cmd_stats, main
 from ledger.errors import LedgerError
 from ledger.store import Store
 
@@ -249,3 +250,68 @@ def test_main_stats_bad_month_returns_2(tmp_path, capsys):
     assert code == 2
     assert captured.out == ""
     assert captured.err.startswith("错误：")
+
+
+def make_export_args(**overrides):
+    """构造 export 命令的模拟 argparse 解析结果。"""
+    defaults = dict(path="out.csv", month=None, db=None)
+    defaults.update(overrides)
+    return Namespace(**defaults)
+
+
+def test_cmd_export_writes_oldest_first_and_returns_message(tmp_path):
+    db = str(tmp_path / "test.db")
+    store = Store(db)
+    store.add("2026-12-02", "学习", 4500, "教材")
+    store.add("2026-12-01", "餐饮", 1250, "午饭")
+    csv_path = tmp_path / "out.csv"
+
+    message = cmd_export(make_export_args(db=db, path=str(csv_path)))
+
+    assert message == f"已导出 2 条记录到 {csv_path}"
+    with open(csv_path, encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.reader(file))
+    assert rows[1][0] == "2026-12-01"
+    assert rows[2][0] == "2026-12-02"
+
+
+def test_cmd_export_filters_month(tmp_path):
+    db = str(tmp_path / "test.db")
+    store = Store(db)
+    store.add("2026-12-01", "餐饮", 1250, "午饭")
+    store.add("2026-11-30", "餐饮", 800, "奶茶")
+    csv_path = tmp_path / "out.csv"
+
+    message = cmd_export(make_export_args(db=db, path=str(csv_path), month="2026-11"))
+
+    assert message == f"已导出 1 条记录到 {csv_path}"
+    with open(csv_path, encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.reader(file))
+    assert len(rows) == 2
+    assert rows[1][0] == "2026-11-30"
+
+
+def test_cmd_export_rejects_bad_month(tmp_path):
+    db = str(tmp_path / "test.db")
+    with pytest.raises(LedgerError, match="月份"):
+        cmd_export(make_export_args(db=db, path=str(tmp_path / "out.csv"), month="2026-13"))
+
+
+def test_cmd_export_rejects_unwritable_path(tmp_path):
+    db = str(tmp_path / "test.db")
+    bad_path = tmp_path / "不存在的目录" / "out.csv"
+    with pytest.raises(LedgerError, match="无法写入文件"):
+        cmd_export(make_export_args(db=db, path=str(bad_path)))
+
+
+def test_main_export_success(tmp_path, capsys):
+    db = str(tmp_path / "test.db")
+    assert main(["--db", db, "add", "12.5", "午饭", "-c", "餐饮", "-d", "2026-12-01"]) == 0
+    capsys.readouterr()  # 清掉 add 的输出
+    csv_path = tmp_path / "out.csv"
+
+    code = main(["--db", db, "export", str(csv_path)])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out.strip() == f"已导出 1 条记录到 {csv_path}"
