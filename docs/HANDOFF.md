@@ -2,32 +2,25 @@
 
 - 更新时间：2026-12-09 20:45
 - 更新者（工具 + 模型）：Claude Code CLI + deepseek-flash
-- 分支和所基于的提交：`feat/export`，基于 `2de845a`（M2 合并后），工作区干净
+- 分支和所基于的提交：`main`，M3 已合并（`2967952`），`v1.0.0` 就打在本次提交上
 
 ## 1. 现在做到哪
 
 - M1（记账和查看）、M2（统计）、M3（导出）三个里程碑的代码都已完成。
 - M2 已合并进 `main` 并打了 `m2` 标签。
-- M3 在 `feat/export` 分支上完成，共两个提交：
+- M3 在 `feat/export` 分支上完成：
   - `12904f4` 把 codearts 的交接技能配置搬进 `.codeartsdoer/skills/handoff/`；
   - `676fdd9` 实现 `ledger/exporter.py` 和 `export` 命令（任务 3.1），并勾掉 `docs/plan.md` 的 3.1。
+- 收尾时发现 `.venv` 和 `__pycache__` 被误提交进了仓库（`.gitignore` 里明明有），已用 `git rm -r --cached` 取消跟踪，见 `4c129fe`。
 - `export` 的行为：不给 `-m` 导出全部记录，给了就只导出该月；按日期从旧到新；列是日期、分类、金额(元)、说明；编码 `utf-8-sig`（带 BOM，Excel 打开中文不乱码）；文件已存在直接覆盖；成功后打印 `已导出 <N> 条记录到 <路径>`；写不进去时把 `OSError` 转成 `LedgerError`，退出码 2。
 - `docs/plan.md` 的 3.2（README 使用说明）已在全新克隆里按 README 操作验证通过，已勾。
 - 当前测试状态：`53 passed`。
 
 ## 2. 下一步（按顺序，写到能直接照做）
 
-1. 把 `feat/export` 合并进 `main`、打 `v1.0.0` 标签：
-
-   ```powershell
-   git switch main
-   git merge --no-ff feat/export -m "merge: M3 导出和文档（任务 3）"
-   git tag v1.0.0
-   ```
-
-2. 从远端重新克隆一份，只照 README 跑一遍（`python -m venv` → `pip install -r requirements-dev.txt` → `pytest -q` → 三条用法命令）。
-3. `git grep -n "sk-"` 确认仓库里没有 API Key。
-4. 推送：`git push origin main`、`git push origin feat/export`、`git push origin feat/stats`、`git push origin --tags`。
+1. 从远端重新克隆一份，只照 README 跑一遍（`python -m venv` → `pip install -r requirements-dev.txt` → `pytest -q` → 用法里的三条命令）。
+2. 在仓库里搜索 `sk` 后面跟一个短横线开头的字符串，确认没有 API Key。
+3. 推送：`git push origin main`、`git push origin feat/export`、`git push origin feat/stats`、`git push origin --tags`。
 
 ## 3. 怎么验证
 
